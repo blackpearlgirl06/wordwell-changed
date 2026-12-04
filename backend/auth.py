@@ -159,3 +159,25 @@ def logout(request: Request, response: Response, db: Db):
     if token:
         db.execute("DELETE FROM sessions WHERE token_hash=?", (digest(token),))
     response.delete_cookie(COOKIE, httponly=True, samesite="lax")
+
+
+@router.get("/demo-accounts")
+def demo_accounts():
+    """One-click demo accounts for presentations. Empty unless WORDWELL_DEMO=1."""
+    from . import demo
+    if not demo.enabled():
+        return {"enabled": False, "accounts": []}
+    return {"enabled": True, "accounts": [{key: account[key] for key in ("key", "name", "role", "about")}
+                                          for account in demo.ACCOUNTS]}
+
+
+@router.post("/demo-login/{key}")
+def demo_login(key: str, db: Db, request: Request, response: Response):
+    from . import demo
+    account = next((account for account in demo.ACCOUNTS if account["key"] == key), None)
+    if not demo.enabled() or not account:
+        raise HTTPException(404, "Demo account not found.")
+    row = db.execute("SELECT user_id FROM accounts WHERE email=?", (account["email"],)).fetchone()
+    if not row:
+        raise HTTPException(404, "The demo classroom isn’t set up yet. Run: python -m backend.demo")
+    return issue_session(db, row["user_id"], request, response)

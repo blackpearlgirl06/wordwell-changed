@@ -246,7 +246,28 @@ function landing() {
         heading("Learn naturally. Remember more.", "Explore English through real articles and build vocabulary you can use."),
         node("ul", { className: "landing-benefits" }, ["Read what interests you", "Learn words in context", "Review words as you go"]
           .map(text => node("li", {}, node("span", { "aria-hidden": "true" }, "✓"), text))),
-        publicLink("Get started", "register", "primary")))));
+        publicLink("Get started", "register", "primary"),
+        demoPanel()))));
+}
+
+function demoPanel() {
+  const panel = node("div", { className: "landing-demo", hidden: true });
+  request("/auth/demo-accounts").then((data) => {
+    if (!data?.enabled || !data.accounts.length) return;
+    panel.hidden = false;
+    panel.replaceChildren(
+      node("p", { className: "eyebrow" }, "Try the demo"),
+      node("div", { className: "demo-accounts" }, data.accounts.map((account) =>
+        node("button", { type: "button", className: "demo-account", onclick(event) {
+          act(event.currentTarget, async () => {
+            const profile = await post("/auth/demo-login/" + path(account.key));
+            await enterAccount(profile);
+          });
+        } },
+        node("span", { className: "avatar", "aria-hidden": "true" }, account.name.slice(0, 2).toUpperCase()),
+        node("span", {}, node("strong", {}, account.name), node("small", {}, capital(account.role) + " · " + account.about))))));
+  }).catch(() => {});
+  return panel;
 }
 
 function passwordField(label, name, register) {
@@ -313,7 +334,8 @@ function accountForm(current, register, notice, draft) {
   password.field, register && confirm.field, message.area, submit,
   node("p", { className: "entry-switch" }, register ? "Already have an account? " : "New to Wordwell? ",
     publicLink(register ? "Log in" : "Create account", register ? "login" : "register", "text-button")));
-  display(node("div", { className: "auth-layout" }, publicLink("← Back", "landing", "text-button"), form));
+  display(node("div", { className: "auth-layout" }, publicLink("← Back", "landing", "text-button"), form,
+    !register && demoPanel()));
   atTop();
 }
 

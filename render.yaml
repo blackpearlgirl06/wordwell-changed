@@ -1,0 +1,17 @@
+# Public demo on Render (free plan). In Render: New > Blueprint > pick this repository > Apply.
+# Every start rebuilds the demo classroom, so a restart (or waking up after idle) gives a clean demo.
+services:
+  - type: web
+    name: wordwell-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-runtime.txt
+    startCommand: python -m backend.demo --fresh && python -m uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: WORDWELL_DEMO
+        value: "1"
+      - key: DATABASE_URL
+        value: sqlite:///data/demo.sqlite3

@@ -23,6 +23,17 @@ On Windows use `.venv\Scripts\activate` instead of `source`. Open http://127.0.0
 3. A teacher receives a classroom code. A student can enter the code during registration or later from **Homework**. Students can use **Personal** before joining a classroom.
 4. Use **Sign out** in the workspace menu when you finish.
 
+## Demo classroom
+
+For presentations, build a ready-made classroom and show one-click demo accounts on the landing and login pages:
+
+```sh
+python -m backend.demo --fresh
+WORDWELL_DEMO=1 python -m uvicorn backend.main:app --host 127.0.0.1 --port 3000
+```
+
+On Windows PowerShell set the variable with `$env:WORDWELL_DEMO="1"` first. `--fresh` deletes the database and rebuilds the demo, so use a separate `DATABASE_URL` if you keep real accounts. The demo has a teacher (Malika Karimova, class code `WORDWELL`), Aziza (halfway through), Javohir (new) and three classmates. Every demo account also accepts the password `wordwell-demo`. `render.yaml` publishes the demo on Render, and [the presenter script](docs/demo-script.md) lists what to show.
+
 ## Data and analysis
 
 The reading snapshot contains 200 Simple English Wikipedia, 60 Frontiers for Young Minds, and 40 Global Voices readings with contributor attribution and licenses. Finder results require a verified occurrence of a focus word and favor articles with more focus words. With live search enabled, sparse matches can be supplemented with attributed excerpts from Simple English or English Wikipedia. If a term has no verified source, Wordwell keeps the vocabulary entry and reports the gap. Levels are heuristic CEFR estimates.
