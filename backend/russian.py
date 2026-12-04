@@ -90,7 +90,7 @@ def reference_meaning(lemma):
         now = time.monotonic()
         if now - _missed.get(lemma, float("-inf")) < MISS_RETRY_SECONDS:
             return ""
-        live_search = os.environ.get("WORDWELL_LIVE_SEARCH") == "1"
+        live_search = os.environ.get("WORDWELL_LIVE_SEARCH", "1") != "0"
         if not live_search and not os.environ.get("LLM_API_KEY", "").strip():
             return ""
         translated = _wiktionary(lemma) if live_search else ""

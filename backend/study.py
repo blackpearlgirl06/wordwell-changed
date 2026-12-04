@@ -77,39 +77,166 @@ def candidates(db, student, focus, levels, topic=None):
     """, args).fetchall()
 
 
-def category_matches(pool):
-    sources, strong = {}, {}
+def scarcity_order(pool, focus):
+    """Focus words that have articles, rarest first. New or rare words lead the selection."""
+    sources = {word: {row["source_url"] for row in pool if word in json.loads(row["counts"])} for word in focus}
+    return sorted((word for word in focus if sources[word]), key=lambda word: (len(sources[word]), word))
+
+
+def category_matches(pool, focus=()):
+    sources, strong, words = {}, {}, {}
     for article in pool:
         category, url = article["topic"], article["source_url"]
+        counts = json.loads(article["counts"])
         sources.setdefault(category, set()).add(url)
-        if len(json.loads(article["counts"])) >= 2:
+        words.setdefault(category, set()).update(counts)
+        if len(counts) >= 2:
             strong.setdefault(category, set()).add(url)
-    order = sorted(sources, key=lambda category: (-len(strong.get(category, ())), -len(sources[category]), category))
-    return [{"topic": category, "count": len(sources[category])} for category in order]
+    rare = scarcity_order(pool, focus)
+    best = {}
+    for article in pool:
+        counts = json.loads(article["counts"])
+        key = (-sum(word in counts for word in focus), tuple(word not in counts for word in rare))
+        best[article["topic"]] = min(best.get(article["topic"], key), key)
+    # First the category whose best article would start the set: most focus words, then rare words.
+    order = sorted(sources, key=lambda category: (best[category], -len(strong.get(category, ())),
+                   -len(sources[category]), category))
+    return [{"topic": category, "count": len(sources[category]),
+             "words": [word for word in focus if word in words[category]]} for category in order]
 
 
 def topics_for(db, user, focus, levels):
-    return category_matches(candidates(db, user["id"], focus, levels))
+    return category_matches(candidates(db, user["id"], focus, levels), focus)
 
 
-def reading_pool(db, student, focus, preferred_levels):
+RATING_STEP = 0.35  # two consistent ratings move the reading level by one step; one rating alone does not
+
+
+def reading_estimate(db, user):
+    """The level the student reads comfortably now, as a position in engine.LEVELS (may be fractional).
+
+    It starts at the account level and follows the student's latest article ratings. Each rating only
+    moves it in the direction it gives evidence for: Easy on level L means the student can read L+1,
+    Good means at least L, Hard means at most L-1. So Good on an easy article never lowers it and
+    Hard on a very hard article never raises it.
+    """
+    estimate = float(engine.LEVELS.index(user["level"]))
+    rows = db.execute("""SELECT r.cefr_level, d.rating FROM reads d JOIN readings r ON r.id=d.reading_id
+                      WHERE d.student_id=? ORDER BY d.finished_at DESC, d.rowid DESC LIMIT 12""", (user["id"],)).fetchall()
+    for row in reversed(rows):
+        level = engine.LEVELS.index(row["cefr_level"])
+        if row["rating"] == "Easy" and estimate < level + 1:
+            estimate += RATING_STEP * (level + 1 - estimate)
+        elif row["rating"] == "Good" and estimate < level:
+            estimate += RATING_STEP * (level - estimate)
+        elif row["rating"] == "Hard" and estimate > level - 1:
+            estimate -= RATING_STEP * (estimate - (level - 1))
+    return min(max(estimate, 0.0), len(engine.LEVELS) - 1.0)
+
+
+def reading_target(db, user):
+    """Index of the level new articles should aim for."""
+    return int(reading_estimate(db, user) + 0.5)
+
+
+def hard_cap(db, user):
+    """After a Hard rating, the level of that article: the next one should be no harder."""
+    last = db.execute("""SELECT r.cefr_level, d.rating FROM reads d JOIN readings r ON r.id=d.reading_id
+                      WHERE d.student_id=? ORDER BY d.finished_at DESC, d.rowid DESC LIMIT 1""", (user["id"],)).fetchone()
+    return engine.LEVELS.index(last["cefr_level"]) if last and last["rating"] == "Hard" else None
+
+
+def level_plan(db, user):
+    """Levels to read at now, and the highest level allowed when looking for articles with all focus words.
+
+    A struggling student (last rating Hard) is not stretched above their level.
+    """
+    target = reading_target(db, user)
+    levels = engine.related_levels(engine.LEVELS[target])
+    ceiling = target if hard_cap(db, user) is not None else min(target + 1, len(engine.LEVELS) - 1)
+    return levels, ceiling
+
+
+def with_all_words(pool, focus):
+    return len({row["source_url"] for row in pool if set(focus) <= set(json.loads(row["counts"]))})
+
+
+def reading_pool(db, student, focus, preferred_levels, ceiling=None):
     # Include other levels when a selected word would otherwise disappear or run out.
     counts = coverage(db, student, preferred_levels)
-    levels = preferred_levels if all(counts.get(word, 0) >= engine.READINGS_PER_CHECK for word in focus) else engine.LEVELS
-    return levels, candidates(db, student, focus, levels)
+    if not all(counts.get(word, 0) >= engine.READINGS_PER_CHECK for word in focus):
+        return engine.LEVELS, candidates(db, student, focus, engine.LEVELS)
+    # Articles with all focus words matter more than an exact level, so the range may grow up to the
+    # ceiling (one level above the student, or none after a Hard rating) until three such articles exist.
+    lowest, upper = engine.LEVELS.index(preferred_levels[0]), engine.LEVELS.index(preferred_levels[-1])
+    top = upper + 1 if ceiling is None else max(upper, ceiling)
+    widened = list(engine.LEVELS[lowest:min(top, len(engine.LEVELS) - 1) + 1])
+    pool = candidates(db, student, focus, preferred_levels)
+    if with_all_words(pool, focus) >= engine.READINGS_PER_CHECK or widened == list(preferred_levels):
+        return list(preferred_levels), pool
+    return widened, candidates(db, student, focus, widened)
 
 
-def choose_reading(db, user, focus, levels, mode, topic):
-    pool = candidates(db, user["id"], focus, levels, topic)
+def reading_quality(row, counts, weights, learner_level):
+    """Ease and quality of an article for this student. The number of focus words is ranked separately.
+
+    Level fit counts most: each level above the student costs 3, each level below costs 1.5 (too easy is
+    dull but harmless). More uses of the words (weighted toward words still being learned) and a proper
+    length only break ties between articles that fit equally well.
+    """
+    article, learner = engine.LEVELS.index(row["cefr_level"]), engine.LEVELS.index(learner_level)
+    fit = -3 * max(0, article - learner) - 1.5 * max(0, learner - article)
+    uses = 0.05 * sum(min(count, 3) * weights.get(word, 1) for word, count in counts.items())
+    length = -0.02 * max(0, 200 - row["word_count"]) - 0.01 * max(0, row["word_count"] - 450)
+    return fit + uses + length
+
+
+def choose_reading(db, user, focus, levels, mode, topic, covered=(), strict_topic=True,
+                   remaining=engine.READINGS_PER_CHECK, within_set=True):
+    """Pick the next article of a set.
+
+    Articles with all focus words come first, then those with most of them, so the learner meets
+    every word several times before the check. Focus words that have not appeared in the set yet are
+    forced in only when the slots left would otherwise run out (as many at once as possible, rarest
+    first), so a new word is never skipped. The student's reading level (moved by their Easy/Good/Hard
+    ratings) sets how hard articles may be; ease and quality decide between equal articles.
+    """
+    pool = candidates(db, user["id"], focus, levels, topic if strict_topic else None)
     if not pool:
         return None
     weights = {
         lemma: engine.STATUS_WEIGHTS[word["status"]]
         for lemma in focus if (word := word_for(db, user["id"], lemma, mode))
     }
-    # Stable ordering keeps recommendations predictable for the same inputs.
-    return min(pool, key=lambda row: (-engine.reading_score(json.loads(row["counts"]), weights,
-                    row["cefr_level"], user["level"], row["word_count"]), row["id"]))
+    needed = [word for word in scarcity_order(pool, focus) if word not in covered]
+    forced = len(needed) >= max(1, remaining)
+    target, last_hard = reading_target(db, user), hard_cap(db, user)
+    # Inside a set, the article after a Hard rating should be no harder. A new set starts from the
+    # already lowered reading level instead, so one Hard rating is not punished twice.
+    cap = last_hard if within_set else None
+    # Each level beyond what the student can handle (one above their level, or none after a Hard rating)
+    # counts as one focus word less, so an easier article with almost the same words wins.
+    allowance = 0 if last_hard is not None else 1
+
+    def rank(row):
+        counts = json.loads(row["counts"])
+        level = engine.LEVELS.index(row["cefr_level"])
+        stretch = max(0, level - target - allowance)
+        return (cap is not None and level > cap,  # right after a Hard rating: same level or easier first
+                # Words the set still needs. On the last article the guarantee wins over the level penalty.
+                -(sum(word in counts for word in needed) - (stretch if remaining > 1 else 0)) if forced else 0,
+                -(sum(word in counts for word in focus) - stretch), not strict_topic and row["topic"] != topic,
+                -reading_quality(row, counts, weights, engine.LEVELS[target]),
+                tuple(word not in counts for word in needed) if forced else (),  # rarer missing words first
+                row["id"])
+    return min(pool, key=rank)
+
+
+def covered_words(db, plan, focus):
+    """Focus words already shown in the current cycle of a plan."""
+    rows = db.execute("""SELECT DISTINCT l.lemma FROM reads d JOIN reading_lemmas l ON l.reading_id=d.reading_id
+                      WHERE d.plan_id=? AND d.cycle=?""", (plan["id"], plan["cycle"])).fetchall()
+    return {row["lemma"] for row in rows} & set(focus)
 
 
 def reading_response(db, plan, reading_id):

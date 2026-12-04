@@ -525,6 +525,19 @@ function rotationMessage(rotation) {
   return feedback(rotation.reason || "Keep practicing the same focus words.");
 }
 
+function missingWordsNotice(data) {
+  const quoted = (words) => words.map((word) => "“" + word + "”").join(", ");
+  const notFound = data.not_found_words ?? data.unmatched_words ?? [];
+  const readAll = data.read_all_words ?? [];
+  if (!notFound.length && !readAll.length) return null;
+  const lines = [];
+  if (notFound.length) lines.push("Sorry, no article was found for " + quoted(notFound)
+    + (data.searched_online ? " in the library or online." : " in the library."));
+  if (readAll.length) lines.push("You have already read every article for " + quoted(readAll) + ".");
+  if (data.topics?.length) lines.push("You can still read with your other focus words, or change your focus words.");
+  return node("div", { className: "panel missing-words", role: "status" }, lines.map((line) => node("p", {}, line)));
+}
+
 async function showTopics(current, focus, { inspect = false } = {}) {
   const selectedMode = mode;
   const query = new URLSearchParams({ mode: selectedMode });
@@ -535,7 +548,7 @@ async function showTopics(current, focus, { inspect = false } = {}) {
   const pending = inspect && data.active_plan;
   display(heading("Choose a category", "Start with a category that has articles for your focus words.", modes[selectedMode]),
     chips(data.focus_words),
-    data.unmatched_words?.length > 0 && feedback("No unread articles found for " + data.unmatched_words.join(", ") + "."),
+    missingWordsNotice(data),
     data.cycle_size > 0 && data.cycle_size < 3 && feedback(`This set has ${data.cycle_size} ${data.cycle_size === 1 ? "article" : "articles"} before the check.`),
     pending && panel(node("p", {}, "Finish your current set before starting another."),
       button("Resume current set", () => navigate("reading", { resumeMode: true }), "primary")),
@@ -547,9 +560,10 @@ async function showTopics(current, focus, { inspect = false } = {}) {
             await showPlan(plan, current);
           });
         } },
-        node("span", {}, node("strong", {}, entry.topic), node("small", {}, entry.count, entry.count === 1 ? " matching article" : " matching articles")),
+        node("span", {}, node("strong", {}, entry.topic), node("small", {}, entry.count, entry.count === 1 ? " matching article" : " matching articles"),
+          entry.words?.length > 0 && node("small", { className: "topic-words" }, "With: " + entry.words.join(", "))),
         !pending && node("span", { className: "arrow", "aria-hidden": "true" }, "→"))))
-      : panel(node("h2", {}, "No matching readings yet"),
+      : panel(node("h2", {}, "No articles to read yet"),
         node("p", {}, "Try another focus word. Your vocabulary is saved."),
         button("View my vocabulary", () => navigate("words"), "text-button"))),
     button("Change focus words", () => pickFocus(current,focus)));
@@ -746,70 +760,107 @@ function isAnswered(item) {
   return item.submitted !== undefined && item.submitted !== null && item.submitted !== false;
 }
 
+const draftAnswer = (item) => (item.draft || "").trim();
+
 function showQuiz(plan, quiz, current) {
-  const answered = quiz.items.filter(isAnswered).length;
+  const message = node("div", { hidden: true });
+  const check = button("Check answers", (event) => act(event.currentTarget, async () => {
+    const missing = quiz.items.find((item) => !isAnswered(item) && !draftAnswer(item));
+    if (missing) {
+      return () => {
+        message.hidden = false;
+        message.replaceChildren(feedback("Answer every question first.", true));
+        document.getElementById("question-" + missing.id)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      };
+    }
+    for (const item of quiz.items.filter((entry) => !isAnswered(entry))) {
+      const graded = await post("/quiz-items/" + path(item.id) + "/answer", { answer: draftAnswer(item) });
+      item.submitted = typeof graded.submitted === "string" ? graded.submitted : draftAnswer(item);
+      item.result = graded;
+    }
+    const next = await post("/quizzes/" + path(quiz.id) + "/complete");
+    return () => showQuizResult(next, quiz, current);
+  }), "primary");
+  const leave = button("Leave for now", () => navigate("home"));
+  const skip = button("Skip this check", (event) => act(event.currentTarget, async () => {
+    const next = await post("/quizzes/" + path(quiz.id) + "/skip");
+    return () => showQuizResult(next, quiz, current, { skipped: true });
+  }), "text-button");
   display(node("section", { className: "reader" },
-    heading("Vocabulary check", answered + " of " + quiz.items.length + " answered.", modes[mode] + " · Cycle " + plan.cycle),
-    node("div", { className: "quiz-list" }, quiz.items.map((item) => quizQuestion(plan, quiz, item, current))),
-    node("div", { className: "actions section" }, button("Finish check", (event) => act(event.currentTarget, async () => {
-      const next = await post("/quizzes/" + path(quiz.id) + "/complete");
-      return () => showQuizResult(next, quiz, current);
-    }), "primary", { disabled: answered !== quiz.items.length }))));
+    heading("Vocabulary check", quiz.items.length + (quiz.items.length === 1 ? " question" : " questions")
+      + ". Answer them all, then check your answers.", modes[mode] + " · Cycle " + plan.cycle),
+    node("div", { className: "quiz-list" }, quiz.items.map(quizQuestion)),
+    message,
+    node("div", { className: "actions section" }, check, leave, skip),
+    node("p", { className: "quiz-note" },
+      "Leave for now keeps this check for later. Skipping closes it and keeps your words at their current stage.")));
   atTop();
   restoreScroll("quiz", quiz.id);
 }
 
-function quizQuestion(plan, quiz, item, current) {
+function quizQuestion(item) {
   const submitted = isAnswered(item);
   const kind = item.kind === "delayed" ? "Delayed recall" : capital(item.kind);
   const result = item.result || item;
   const instructions = item.context ? item.context : item.kind === "recognition"
     ? "Choose the Russian meaning." : "Type the meaning in Russian.";
-  const buttonLabel = "Check answer";
-  const submit = node("button", { type: "submit", className: "button primary" }, buttonLabel);
-  const form = node("form", { className: "panel panel-stack", onsubmit(event) {
-    event.preventDefault();
-    const answer = new FormData(form).get("answer")?.trim();
-    if (!answer) return;
-    act(submit, async () => {
-      const graded = await post("/quiz-items/" + path(item.id) + "/answer", { answer });
-      item.submitted = typeof graded.submitted === "string" ? graded.submitted : answer;
-      item.result = graded;
-      return () => {
-        saveScroll();
-        showQuiz(plan, quiz, current);
-      };
-    });
-  } },
-  node("p", { className: "eyebrow" }, kind), node("h2", {}, item.context ? "Complete the prompt" : item.word),
-  node("p", {}, instructions),
-  Array.isArray(item.options) && item.options.length
-    ? node("div", { className: "quiz-options" }, item.options.map((option) => {
-      const text = typeof option === "string" ? option : option.label;
-      const value = typeof option === "string" ? option : option.value ?? text;
-      return node("label", { className: "option" },
-        node("input", { type: "radio", name: "answer", value, required: !submitted, disabled: submitted, checked: item.submitted === value }),
-        node("span", { lang: item.context ? "en" : "ru" }, text));
-    }))
-    : node("label", { className: "field" }, item.context ? "Your answer" : "Your answer in Russian",
-      node("input", { name: "answer", autocomplete: "off", required: !submitted, disabled: submitted,
-        value: typeof item.submitted === "string" ? item.submitted : "" })),
-  submitted
-    ? node("p", { className: "answer" + (result.correct ? "" : " wrong"), role: "status" },
-      result.feedback || (result.correct ? "Correct." : "Keep practicing."),
-      !result.correct && result.expected ? " The expected answer was “" + result.expected + "”." : "")
-    : node("div", { className: "actions" }, submit));
-  return form;
+  const remember = (event) => { item.draft = event.target.value; };
+  const chosen = submitted ? item.submitted : draftAnswer(item);
+  return node("div", { className: "panel panel-stack", id: "question-" + item.id },
+    node("p", { className: "eyebrow" }, kind), node("h2", {}, item.context ? "Complete the prompt" : item.word),
+    node("p", {}, instructions),
+    Array.isArray(item.options) && item.options.length
+      ? node("div", { className: "quiz-options" }, item.options.map((option) => {
+        const text = typeof option === "string" ? option : option.label;
+        const value = typeof option === "string" ? option : option.value ?? text;
+        return node("label", { className: "option" },
+          node("input", { type: "radio", name: "answer-" + item.id, value, disabled: submitted,
+            checked: chosen === value, onchange: remember }),
+          node("span", { lang: item.context ? "en" : "ru" }, text));
+      }))
+      : node("label", { className: "field" }, item.context ? "Your answer" : "Your answer in Russian",
+        node("input", { name: "answer-" + item.id, autocomplete: "off", disabled: submitted,
+          value: chosen || "", oninput: remember })),
+    submitted && answerFeedback(item, result));
 }
 
-function showQuizResult(plan, quiz, current) {
+function answerFeedback(item, result) {
+  return node("p", { className: "answer" + (result.correct ? "" : " wrong"), role: "status" },
+    result.feedback || (result.correct ? "Correct." : "Keep practicing."),
+    !result.correct && result.expected ? " The expected answer was “" + result.expected + "”." : "");
+}
+
+function quizReview(quiz) {
+  const answered = (quiz?.items ?? []).filter(isAnswered);
+  if (!answered.length) return null;
+  return node("section", { className: "quiz-review", "aria-label": "Your answers" },
+    node("h2", {}, "Your answers"),
+    answered.map((item) => {
+      const result = item.result || item;
+      const lang = item.context ? "en" : "ru";
+      const kind = item.kind === "delayed" ? "Delayed recall" : capital(item.kind);
+      return node("div", { className: "review-row " + (result.correct ? "correct" : "wrong") },
+        node("span", { className: "review-mark", "aria-label": result.correct ? "Correct" : "Incorrect" },
+          result.correct ? "✓" : "✕"),
+        node("div", { className: "review-word" }, node("strong", {}, item.word), node("small", {}, kind)),
+        node("dl", { className: "review-answers" },
+          node("div", {}, node("dt", {}, "Your answer"), node("dd", { lang, className: "given" }, item.submitted)),
+          !result.correct && result.expected
+            && node("div", {}, node("dt", {}, "Correct answer"), node("dd", { lang, className: "expected" }, result.expected))));
+    }));
+}
+
+function showQuizResult(plan, quiz, current, { skipped = false } = {}) {
   scrollKey = undefined;
   const correct = quiz?.items.filter((item) => (item.result ?? item).correct).length;
   const focus = plan.focus_words ?? [];
   const proposed = plan.rotation?.added && focus.map((word) => word === plan.rotation.removed ? plan.rotation.added : word);
   display(node("section", { className: "reader" },
-    heading("Check complete", quiz ? correct + " of " + quiz.items.length + " correct." : "Choose what to study next."),
-    rotationMessage(plan.rotation),
+    skipped
+      ? heading("Check skipped", "Your words keep their current stage. Choose what to study next.")
+      : heading("Check complete", quiz ? correct + " of " + quiz.items.length + " correct." : "Choose what to study next."),
+    quizReview(quiz),
+    !skipped && rotationMessage(plan.rotation),
     chips(focus),
     node("div", { className: "actions section" },
       proposed && button("Confirm " + plan.rotation.added, (event) => act(event.currentTarget, async () => {
@@ -920,7 +971,8 @@ async function vocabulary(current, filter = "", notice) {
         node("h2", {}, stageLabel(stage), node("strong", {}, group.length)),
         node("small", { className: "column-detail" }, stage.detail),
         group.length ? group.slice(0, showAll ? group.length : limit).map((word) => node("div", { className: "vocabulary-word" },
-          node("div", { className: "word-title" }, node("strong", {}, word.lemma), findWordButton(word)),
+          node("div", { className: "word-title" }, node("span", {}, node("strong", {}, word.lemma),
+            node("span", { className: "source-tag " + word.source }, word.source === "teacher" ? "Homework" : "Personal")), findWordButton(word)),
           node("div", { className: "word-subtitle" }, node("small", { lang: "ru" }, word.meaning),
             node("small", {}, word.exposures ? "Seen " + word.exposures + "×" : "New")))) : node("p", { className: "empty" }, "No words here yet."),
         !query && group.length > limit && button(showAll ? "Show fewer" : `Show ${group.length - limit} more`, () => {

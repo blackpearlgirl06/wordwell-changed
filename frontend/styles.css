@@ -287,3 +287,33 @@ progress::-webkit-progress-value { background: var(--deep); border-radius: 10px;
   .role-card { min-height: 0; }
   .landing-story h2, .landing-copy h1 { font-size: 2.65rem; }
 }
+.topic-words { display: block; margin-top: .2rem; color: var(--green); }
+.source-tag { margin-left: .4rem; padding: .05rem .45rem; border-radius: 999px; font-size: .72rem; font-weight: 700; vertical-align: middle; }
+.source-tag.teacher { background: #fbecd0; color: #7a5212; }
+.source-tag.personal { background: #e3eefa; color: #24507a; }
+.missing-words { border-color: #e6c98f; background: #fdf6e7; color: #6b4a12; }
+.missing-words p { margin: 0; }
+.missing-words p + p { margin-top: .35rem; }
+.quiz-review { display: grid; gap: .6rem; margin: .6rem 0 1.1rem; }
+.quiz-review h2 { margin: 0 0 .15rem; font-size: 1.05rem; letter-spacing: 0; }
+.review-row { display: grid; grid-template-columns: auto minmax(7rem, 1fr) 2.2fr; align-items: center; gap: .9rem;
+  padding: .8rem 1rem; background: var(--paper); border: 1px solid var(--line); border-left-width: 4px; border-radius: 12px; }
+.review-row.correct { border-left-color: #3f9a6b; }
+.review-row.wrong { border-left-color: #c8664b; }
+.review-mark { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; font-weight: 800; font-size: .95rem; }
+.review-row.correct .review-mark { background: #e3f3e8; color: #1f7a4c; }
+.review-row.wrong .review-mark { background: #fbe9e3; color: #b14a2f; }
+.review-word { display: grid; gap: .1rem; min-width: 0; }
+.review-word strong { font-size: 1.05rem; overflow-wrap: anywhere; }
+.review-word small { color: var(--muted); font-size: .76rem; text-transform: uppercase; letter-spacing: .08em; }
+.review-answers { display: flex; flex-wrap: wrap; gap: .4rem 1.6rem; margin: 0; }
+.review-answers div { display: grid; gap: .1rem; min-width: 0; }
+.review-answers dt { color: var(--muted); font-size: .76rem; }
+.review-answers dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.review-row.wrong .given { color: #a2452b; text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.review-row.correct .given, .review-answers .expected { color: #1f7a4c; }
+@media (max-width: 560px) {
+  .review-row { grid-template-columns: auto 1fr; }
+  .review-answers { grid-column: 1 / -1; }
+}
+.quiz-note { color: var(--muted, #5d6b62); font-size: .85rem; margin-top: .4rem; }

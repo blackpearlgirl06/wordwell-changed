@@ -238,7 +238,7 @@ def topics(db: Db, user_id: UserId, mode: Mode = "homework", words: list[str] = 
     user = actor(db, user_id, "student")
     check_mode(db,user_id,mode)
     plan = db.execute("SELECT * FROM reading_plans WHERE student_id=? AND mode=?", (user_id, mode)).fetchone()
-    levels = json.loads(plan["allowed_levels"]) if plan else engine.related_levels(user["level"])
+    levels, ceiling = study.level_plan(db, user)
     if words:
         focus = selected_focus(db,user_id,mode,words)
         discovery.ensure_articles(db, user_id, focus)
@@ -246,7 +246,7 @@ def topics(db: Db, user_id: UserId, mode: Mode = "homework", words: list[str] = 
         source = "teacher" if mode == "homework" else "personal"
         vocabulary = [row for row in study.words_for(db, user_id) if row["source"] == source]
         focus = engine.choose_focus(vocabulary, study.coverage(db, user_id, levels), mode, study.student_now(user))
-    _, pool = study.reading_pool(db, user_id, focus, levels)
+    _, pool = study.reading_pool(db, user_id, focus, levels, ceiling)
     matched = {word for article in pool for word in json.loads(article["counts"])}
     if words:
         source = "teacher" if mode == "homework" else "personal"
@@ -255,9 +255,16 @@ def topics(db: Db, user_id: UserId, mode: Mode = "homework", words: list[str] = 
                 if translated := russian.reference_meaning(word["lemma"]):
                     db.execute("""UPDATE student_words SET meaning=? WHERE student_id=? AND lemma=? AND source=? AND meaning=''""",
                                (translated, user_id, word["lemma"], source))
-    return {"focus_words": focus, "topics": study.category_matches(pool),
+    unmatched = [word for word in focus if word not in matched]
+    # An unmatched word with indexed articles means the learner has already read all of them.
+    indexed = {row["lemma"] for row in db.execute(
+        f"SELECT DISTINCT lemma FROM reading_lemmas WHERE lemma IN ({','.join('?' * len(unmatched))})", unmatched)} if unmatched else set()
+    return {"focus_words": focus, "topics": study.category_matches(pool, focus),
             "cycle_size": min(engine.READINGS_PER_CHECK, len({article["source_url"] for article in pool})),
-            "unmatched_words": [word for word in focus if word not in matched],
+            "unmatched_words": unmatched,
+            "not_found_words": [word for word in unmatched if word not in indexed],
+            "read_all_words": [word for word in unmatched if word in indexed],
+            "searched_online": discovery.live_search_enabled(),
             "active_plan": bool(plan and plan["state"] in ("reading", "quiz"))}
 
 
@@ -269,13 +276,14 @@ def start_plan(payload: PlanInput, db: Db, user_id: UserId):
         existing = db.execute("SELECT * FROM reading_plans WHERE student_id=? AND mode=?", (user_id, payload.mode)).fetchone()
         if existing and existing["state"] in ("reading", "quiz"):
             return study.plan_response(db, existing)
-        levels = json.loads(existing["allowed_levels"]) if existing else engine.related_levels(user["level"])
+        levels, ceiling = study.level_plan(db, user)
         focus = selected_focus(db,user_id,payload.mode,payload.focus_words)
-        selection_levels, pool = study.reading_pool(db, user_id, focus, levels)
-        first = study.choose_reading(db, user, focus, selection_levels, payload.mode, payload.topic)
+        selection_levels, pool = study.reading_pool(db, user_id, focus, levels, ceiling)
+        size = min(engine.READINGS_PER_CHECK, len({article["source_url"] for article in pool}))
+        first = study.choose_reading(db, user, focus, selection_levels, payload.mode, payload.topic, remaining=size,
+                                     within_set=False)
         if not first:
             raise HTTPException(409, "Choose a category with a matching unread article.")
-        size = min(engine.READINGS_PER_CHECK, len({article["source_url"] for article in pool}))
         plan_id = existing["id"] if existing else uuid4().hex
         if existing:
             db.execute("""UPDATE reading_plans SET topic=?,focus_words=?,current_reading=?,state='reading',in_cycle=0,
@@ -313,7 +321,8 @@ def my_progress(db: Db, user_id: UserId):
     actor(db, user_id, "student")
     rows = db.execute("""SELECT p.mode,
                       (SELECT count(*) FROM reads r WHERE r.plan_id=p.id) AS articles,
-                      (SELECT count(*) FROM quizzes q WHERE q.plan_id=p.id AND q.completed=1) AS checks
+                      (SELECT count(*) FROM quizzes q WHERE q.plan_id=p.id AND q.completed=1
+                       AND NOT EXISTS (SELECT 1 FROM quiz_items i WHERE i.quiz_id=q.id AND i.submitted IS NULL)) AS checks
                       FROM reading_plans p WHERE p.student_id=?""", (user_id,))
     return {"homework": {"articles": 0, "checks": 0}, "personal": {"articles": 0, "checks": 0},
             **{row["mode"]: {"articles": row["articles"], "checks": row["checks"]} for row in rows}}
@@ -353,10 +362,11 @@ def finish(reading_id: str, payload: FinishInput, db: Db, user_id: UserId):
             db.execute("UPDATE reading_plans SET in_cycle=?,state='quiz',current_reading=NULL,notice=NULL WHERE id=?",
                        (counter,plan["id"]))
         else:
-            levels = json.loads(plan["allowed_levels"])
-            levels, _ = study.reading_pool(db, user_id, focus, levels)
-            upcoming = (study.choose_reading(db,user,focus,levels,plan["mode"],plan["topic"])
-                        or study.choose_reading(db,user,focus,levels,plan["mode"],None))
+            levels, ceiling = study.level_plan(db, user)  # reacts to the rating just given
+            levels, _ = study.reading_pool(db, user_id, focus, levels, ceiling)
+            upcoming = study.choose_reading(db,user,focus,levels,plan["mode"],plan["topic"],
+                                            study.covered_words(db,plan,focus),strict_topic=False,
+                                            remaining=plan["cycle_size"]-counter)
             notice = f"Continuing in {upcoming['topic']} to practice the same focus words." if upcoming and upcoming["topic"] != plan["topic"] else None
             db.execute("UPDATE reading_plans SET in_cycle=?,current_reading=?,state=?,notice=? WHERE id=?",
                        (counter, upcoming["id"] if upcoming else None, "reading" if upcoming else "quiz", notice, plan["id"]))
@@ -460,6 +470,16 @@ def answer(item_id: str, payload: AnswerInput, db: Db, user_id: UserId):
 
 @app.post("/quizzes/{quiz_id}/complete")
 def complete_quiz(quiz_id: str, db: Db, user_id: UserId):
+    return close_quiz(db, user_id, quiz_id, require_all=True)
+
+
+@app.post("/quizzes/{quiz_id}/skip")
+def skip_quiz(quiz_id: str, db: Db, user_id: UserId):
+    """Close a check without answering it. Unanswered words keep their stage; the set moves on."""
+    return close_quiz(db, user_id, quiz_id, require_all=False)
+
+
+def close_quiz(db, user_id, quiz_id, require_all):
     user = actor(db,user_id,"student")
     with transaction(db):
         q = db.execute("""SELECT q.* FROM quizzes q JOIN reading_plans p ON p.id=q.plan_id
@@ -470,14 +490,12 @@ def complete_quiz(quiz_id: str, db: Db, user_id: UserId):
         if q["completed"]:
             return json.loads(q["result"]) if q["result"] else study.plan_response(db,plan)
         items = db.execute("SELECT * FROM quiz_items WHERE quiz_id=?", (quiz_id,)).fetchall()
-        if any(row["submitted"] is None for row in items):
+        if require_all and any(row["submitted"] is None for row in items):
             raise HTTPException(409, "Finish every question first.")
         old_focus = json.loads(plan["focus_words"])
         mastered = {row["word"] for row in items if row["resulting_status"] == "mastered"}
         recalled = {row["word"] for row in items if row["kind"] == "recall" and row["correct"]}
-        ratings = [row["rating"] for row in db.execute("SELECT rating FROM reads WHERE plan_id=? AND cycle=? ORDER BY finished_at",
-                                                        (plan["id"],plan["cycle"]))]
-        levels = engine.adapt_levels(json.loads(plan["allowed_levels"]),ratings)
+        levels, _ = study.level_plan(db, user)
         source = "teacher" if plan["mode"] == "homework" else "personal"
         counts = study.coverage(db,user_id,levels)
         available = [row for row in study.words_for(db,user_id) if row["source"] == source]

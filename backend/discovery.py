@@ -14,7 +14,13 @@ from . import engine, study
 from .db import transaction
 from .seed import store_reading
 
+SENTENCE_START = re.compile(r"(?:^|[.!?][\"')\]”’]*)\s*$")
 WIKI_AGENT = "Wordwell/1.0 (licensed reading prototype; https://github.com/blackpearlgirl06/wordwell-app)"
+
+
+def live_search_enabled():
+    """Online search is on unless WORDWELL_LIVE_SEARCH=0."""
+    return os.environ.get("WORDWELL_LIVE_SEARCH", "1") != "0"
 
 
 def term_pattern(lemma):
@@ -70,7 +76,9 @@ def make_reading(language, page, lemma):
     paragraphs = [clean_text(line) for line in text.splitlines() if text_words(line) >= 6]
     pattern = term_pattern(lemma)
     def has_common_use(paragraph):
-        return any(match[0][0].islower() for match in pattern.finditer(paragraph))
+        # Lowercase, or capitalized only because it starts a sentence ("Manure is ..."), not a name.
+        return any(match[0][0].islower() or SENTENCE_START.search(paragraph[:match.start()])
+                   for match in pattern.finditer(paragraph))
 
     target = next((index for index, paragraph in enumerate(paragraphs) if has_common_use(paragraph)), None)
     if target is None:
@@ -118,6 +126,24 @@ def fetch_readings(lemma, excluded):
     return readings.values()
 
 
+def claim_search(db, key):
+    """At most one online search per word (or word group) every five minutes."""
+    return db.execute("""
+        INSERT INTO discovery_attempts VALUES(?,?) ON CONFLICT(lemma) DO UPDATE SET tried_at=excluded.tried_at
+        WHERE tried_at < excluded.tried_at - 300
+    """, (key, time.time())).rowcount
+
+
+def search_and_store(db, words):
+    from .livesearch import fetch_readings as search_online
+    excluded = {row[0] for row in db.execute("SELECT source_url FROM readings")}
+    found = search_online(words, excluded)
+    with transaction(db):
+        for reading in found:
+            if not study.scalar(db, "SELECT 1 FROM readings WHERE source_url=?", (reading["source_url"],)):
+                store_reading(db, reading)
+
+
 def ensure_articles(db, student, focus):
     counts = study.coverage(db, student, engine.LEVELS)
     for lemma in focus:
@@ -126,18 +152,12 @@ def ensure_articles(db, student, focus):
         index_existing(db, lemma)
         if study.coverage(db, student, engine.LEVELS).get(lemma, 0) >= engine.READINGS_PER_CHECK:
             continue
-        if os.environ.get("WORDWELL_LIVE_SEARCH") != "1":
-            continue
-        now = time.time()
-        claimed = db.execute("""
-            INSERT INTO discovery_attempts VALUES(?,?) ON CONFLICT(lemma) DO UPDATE SET tried_at=excluded.tried_at
-            WHERE tried_at < excluded.tried_at - 300
-        """, (lemma, now)).rowcount
-        if not claimed:
-            continue
-        excluded = {row[0] for row in db.execute("SELECT source_url FROM readings")}
-        found = fetch_readings(lemma, excluded)
-        with transaction(db):
-            for reading in found:
-                if not study.scalar(db, "SELECT 1 FROM readings WHERE source_url=?", (reading["source_url"],)):
-                    store_reading(db, reading)
+        if live_search_enabled() and claim_search(db, lemma):
+            search_and_store(db, lemma)
+    # Learners should meet all focus words in each article, so look for them together online
+    # when fewer than three unread articles contain all of them.
+    if len(focus) >= 2 and live_search_enabled():
+        together = {row["source_url"] for row in study.candidates(db, student, focus, engine.LEVELS)
+                    if set(focus) <= set(json.loads(row["counts"]))}
+        if len(together) < engine.READINGS_PER_CHECK and claim_search(db, "+".join(sorted(focus))):
+            search_and_store(db, focus)
