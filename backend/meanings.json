@@ -1,0 +1,332 @@
+{
+  "affect": [
+    "ta’sir qilmoq",
+    "ta’sir etmoq"
+  ],
+  "allocate": [
+    "ajratmoq",
+    "taqsimlamoq"
+  ],
+  "approach": [
+    "yondashuv",
+    "usul",
+    "yondashmoq",
+    "yaqinlashmoq"
+  ],
+  "attention": [
+    "diqqat",
+    "e’tibor"
+  ],
+  "behavior": [
+    "xulq-atvor",
+    "xatti-harakat"
+  ],
+  "brain": [
+    "miya"
+  ],
+  "build": [
+    "qurmoq",
+    "barpo etmoq"
+  ],
+  "change": [
+    "o‘zgartirmoq",
+    "o‘zgarish",
+    "o‘zgarmoq"
+  ],
+  "collect": [
+    "yig‘moq",
+    "to‘plamoq"
+  ],
+  "compare": [
+    "taqqoslamoq",
+    "solishtirmoq"
+  ],
+  "consequence": [
+    "oqibat",
+    "natija"
+  ],
+  "consider": [
+    "ko‘rib chiqmoq",
+    "hisoblamoq",
+    "o‘ylab ko‘rmoq"
+  ],
+  "contain": [
+    "o‘z ichiga olmoq",
+    "o‘zida saqlamoq"
+  ],
+  "continue": [
+    "davom etmoq",
+    "davom ettirmoq"
+  ],
+  "create": [
+    "yaratmoq",
+    "hosil qilmoq"
+  ],
+  "curious": [
+    "qiziquvchan",
+    "qiziqqan"
+  ],
+  "describe": [
+    "tasvirlamoq",
+    "ta’riflamoq"
+  ],
+  "develop": [
+    "rivojlantirmoq",
+    "rivojlanmoq",
+    "ishlab chiqmoq"
+  ],
+  "discover": [
+    "kashf etmoq",
+    "kashf qilmoq",
+    "aniqlamoq",
+    "topmoq"
+  ],
+  "effect": [
+    "ta’sir",
+    "oqibat",
+    "natija"
+  ],
+  "encourage": [
+    "rag‘batlantirmoq",
+    "ruhlantirmoq",
+    "undamoq"
+  ],
+  "environment": [
+    "atrof-muhit",
+    "muhit"
+  ],
+  "establish": [
+    "tashkil etmoq",
+    "tuzmoq",
+    "asos solmoq",
+    "o‘rnatmoq",
+    "aniqlamoq"
+  ],
+  "evidence": [
+    "dalil",
+    "isbot"
+  ],
+  "example": [
+    "misol",
+    "namuna"
+  ],
+  "explain": [
+    "tushuntirmoq",
+    "izohlamoq"
+  ],
+  "explore": [
+    "o‘rganib chiqmoq",
+    "o‘rganmoq",
+    "tadqiq qilmoq"
+  ],
+  "find": [
+    "topmoq",
+    "aniqlamoq"
+  ],
+  "focus": [
+    "diqqatni qaratmoq",
+    "diqqat markazi"
+  ],
+  "form": [
+    "shakl",
+    "shakllantirmoq",
+    "hosil qilmoq"
+  ],
+  "grow": [
+    "o‘smoq",
+    "o‘stirmoq"
+  ],
+  "habit": [
+    "odat",
+    "ko‘nikma"
+  ],
+  "health": [
+    "salomatlik",
+    "sog‘liq"
+  ],
+  "help": [
+    "yordam bermoq",
+    "ko‘maklashmoq"
+  ],
+  "history": [
+    "tarix"
+  ],
+  "identify": [
+    "aniqlamoq",
+    "tanib olmoq"
+  ],
+  "improve": [
+    "yaxshilamoq",
+    "takomillashtirmoq",
+    "yaxshilanmoq"
+  ],
+  "include": [
+    "o‘z ichiga olmoq",
+    "kiritmoq"
+  ],
+  "increase": [
+    "oshirmoq",
+    "ko‘paytirmoq",
+    "oshmoq",
+    "ortmoq"
+  ],
+  "influence": [
+    "ta’sir",
+    "ta’sir qilmoq",
+    "ta’sir ko‘rsatmoq"
+  ],
+  "involve": [
+    "jalb qilmoq",
+    "qamrab olmoq"
+  ],
+  "knowledge": [
+    "bilim",
+    "ma’lumot"
+  ],
+  "language": [
+    "til"
+  ],
+  "large": [
+    "katta",
+    "yirik"
+  ],
+  "learn": [
+    "o‘rganmoq",
+    "bilib olmoq"
+  ],
+  "life": [
+    "hayot",
+    "umr"
+  ],
+  "maintain": [
+    "saqlamoq",
+    "saqlab turmoq",
+    "davom ettirmoq",
+    "parvarishlamoq"
+  ],
+  "manage": [
+    "boshqarmoq",
+    "eplamoq"
+  ],
+  "measure": [
+    "o‘lchamoq",
+    "o‘lchov",
+    "chora"
+  ],
+  "memory": [
+    "xotira",
+    "esdalik"
+  ],
+  "method": [
+    "usul",
+    "yo‘l"
+  ],
+  "need": [
+    "kerak bo‘lmoq",
+    "ehtiyoj"
+  ],
+  "notice": [
+    "payqamoq",
+    "sezmoq"
+  ],
+  "observe": [
+    "kuzatmoq",
+    "payqamoq"
+  ],
+  "patient": [
+    "bemor",
+    "sabrli"
+  ],
+  "people": [
+    "odamlar",
+    "insonlar"
+  ],
+  "practice": [
+    "mashq qilmoq",
+    "mashq",
+    "amaliyot"
+  ],
+  "process": [
+    "jarayon",
+    "qayta ishlamoq"
+  ],
+  "protect": [
+    "himoya qilmoq",
+    "asramoq"
+  ],
+  "provide": [
+    "ta’minlamoq",
+    "bermoq",
+    "taqdim etmoq"
+  ],
+  "remember": [
+    "eslamoq",
+    "yodda tutmoq"
+  ],
+  "require": [
+    "talab qilmoq",
+    "kerak bo‘lmoq"
+  ],
+  "research": [
+    "tadqiqot",
+    "tadqiq qilmoq"
+  ],
+  "result": [
+    "natija",
+    "oqibat"
+  ],
+  "show": [
+    "ko‘rsatmoq",
+    "namoyish etmoq"
+  ],
+  "significant": [
+    "muhim",
+    "sezilarli",
+    "ahamiyatli"
+  ],
+  "similar": [
+    "o‘xshash",
+    "bir-biriga o‘xshash"
+  ],
+  "solve": [
+    "hal qilmoq",
+    "yechmoq"
+  ],
+  "study": [
+    "o‘rganmoq",
+    "tadqiqot",
+    "o‘qimoq"
+  ],
+  "support": [
+    "qo‘llab-quvvatlamoq",
+    "yordam bermoq",
+    "ko‘mak",
+    "qo‘llab-quvvatlash"
+  ],
+  "system": [
+    "tizim"
+  ],
+  "therapy": [
+    "terapiya",
+    "davolash"
+  ],
+  "think": [
+    "o‘ylamoq",
+    "fikr yuritmoq"
+  ],
+  "understand": [
+    "tushunmoq",
+    "anglamoq"
+  ],
+  "use": [
+    "foydalanmoq",
+    "ishlatmoq"
+  ],
+  "work": [
+    "ishlamoq",
+    "ish"
+  ],
+  "young": [
+    "yosh"
+  ]
+}

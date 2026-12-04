@@ -1,0 +1,16 @@
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.sqlite3*
+data/raw/
+test-results/
+
+dist/
+data/simplewiki.jsonl
+data/frym.jsonl
+data/globalvoices.jsonl
+
+docs/*.mp4
+docs/*.webm

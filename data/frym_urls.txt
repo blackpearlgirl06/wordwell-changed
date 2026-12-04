@@ -1,0 +1,34 @@
+# English articles selected from publisher pages. Format: topic | URL
+Psychology | https://kids.frontiersin.org/articles/10.3389/frym.2017.00019
+Science | https://kids.frontiersin.org/articles/10.3389/frym.2024.1244349
+Health | https://kids.frontiersin.org/articles/10.3389/frym.2023.1169684
+Psychology | https://kids.frontiersin.org/articles/10.3389/frym.2020.558229
+Health | https://kids.frontiersin.org/articles/10.3389/frym.2025.1642553
+Psychology | https://kids.frontiersin.org/articles/10.3389/frym.2022.676115
+Psychology | https://kids.frontiersin.org/articles/10.3389/frym.2022.686291
+Psychology | https://kids.frontiersin.org/articles/10.3389/frym.2022.703542
+Technology | https://kids.frontiersin.org/articles/10.3389/frym.2024.1171168
+Technology | https://kids.frontiersin.org/articles/10.3389/frym.2024.1167027
+Technology | https://kids.frontiersin.org/articles/10.3389/frym.2024.1355260
+Health | https://kids.frontiersin.org/articles/10.3389/frym.2021.524646
+Health | https://kids.frontiersin.org/articles/10.3389/frym.2020.514428
+Health | https://kids.frontiersin.org/articles/10.3389/frym.2020.559017
+# Additional candidates reviewed in the publisher’s article collections
+Psychology | https://kids.frontiersin.org/articles/10.3389/frym.2022.753333
+Psychology | https://kids.frontiersin.org/articles/10.3389/frym.2022.660913
+Psychology | https://kids.frontiersin.org/articles/10.3389/frym.2022.685862
+Psychology | https://kids.frontiersin.org/articles/10.3389/frym.2022.691706
+Technology | https://kids.frontiersin.org/articles/10.3389/frym.2023.1148196
+Technology | https://kids.frontiersin.org/articles/10.3389/frym.2024.1184019
+Technology | https://kids.frontiersin.org/articles/10.3389/frym.2025.1424021
+Technology | https://kids.frontiersin.org/articles/10.3389/frym.2024.1385574
+Technology | https://kids.frontiersin.org/articles/10.3389/frym.2024.1401789
+Technology | https://kids.frontiersin.org/articles/10.3389/frym.2024.1371267
+Health | https://kids.frontiersin.org/articles/10.3389/frym.2020.00119
+Health | https://kids.frontiersin.org/articles/10.3389/frym.2020.510817
+Health | https://kids.frontiersin.org/articles/10.3389/frym.2020.00057
+Health | https://kids.frontiersin.org/articles/10.3389/frym.2020.00020
+Science | https://kids.frontiersin.org/articles/10.3389/frym.2019.00029
+Science | https://kids.frontiersin.org/articles/10.3389/frym.2018.00047
+Science | https://kids.frontiersin.org/articles/10.3389/frym.2024.1368101
+Science | https://kids.frontiersin.org/articles/10.3389/frym.2024.1392048

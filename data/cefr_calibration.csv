@@ -1,0 +1,21 @@
+reading_id,source,judged_level,estimated_level,mean_sentence_length,rare_word_share,judgment_note
+frym-00019-6,frym,B1,C1,31.615,0.0535,Concrete discussion of creativity; mostly everyday vocabulary
+simplewiki-135563-4,simplewiki,B2,B2,15.692,0.1225,Dense psychological terminology and named schools
+frym-514428-2,frym,B1,B1,14.917,0.0726,Explains medical vocabulary in a direct sequence
+globalvoices-8a973ac7da5d-1,globalvoices,B2,B2,23.529,0.1225,Abstract social-policy claims with subordinate clauses
+simplewiki-699-1,simplewiki,A2,A2,13.071,0.0328,Short sentences and familiar sports vocabulary
+frym-1355260-3,frym,B2,C1,26.286,0.1005,Explanation uses physiological mechanisms and specialist terms
+frym-686291-4,frym,B1,B1,15.462,0.0448,Accessible advice about motivation and skills
+simplewiki-101-8,simplewiki,C1,C1,19.474,0.2162,Dense biochemical explanation with specialised terms
+globalvoices-8a973ac7da5d-2,globalvoices,C1,C1,28.273,0.1093,Complex discussion of language policy and social hierarchies
+globalvoices-de32183e0b8a-1,globalvoices,B2,B2,24.176,0.1119,Journalistic account of health administration and pharmaceuticals
+globalvoices-5ae502f99a8c-4,globalvoices,B2,B2,19.44,0.0761,Administrative conditions and formal policy vocabulary
+frym-00019-1,frym,B1,B1,20.667,0.0419,Familiar reasoning about creativity and thinking
+simplewiki-402104-12,simplewiki,B1,B1,19.389,0.0372,Concrete examples describe applied sciences
+frym-1244349-1,frym,B2,B2,23.462,0.0361,Extended analogy introduces terms about publication and access
+simplewiki-1119682-1,simplewiki,B1,B2,20.5,0.1153,Direct explanation with examples of social behavior
+globalvoices-51975c899702-2,globalvoices,C1,C1,24.0,0.151,Complex institutional relationships and formal legal vocabulary
+simplewiki-295073-1,simplewiki,B1,B2,18.429,0.1757,Concrete description with unfamiliar place names
+simplewiki-6763-1,simplewiki,A2,A2,10.412,0.1073,Short definition and a familiar narrative example
+simplewiki-1207796-1,simplewiki,B2,C1,29.167,0.1314,Vehicle engineering vocabulary and long explanatory sentences
+simplewiki-101-14,simplewiki,C1,C1,20.294,0.1826,Dense scientific concepts and rare terminology

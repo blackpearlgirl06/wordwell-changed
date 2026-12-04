@@ -1,0 +1,5 @@
+# Rebuildable staging outputs
+simplewiki.jsonl
+frym.jsonl
+globalvoices.jsonl
+*.tmp
