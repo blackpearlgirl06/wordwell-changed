@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import discovery, engine, russian, study
-from .auth import current_user, enroll, profile, router as auth_router
+from .auth import current_user, enroll, enrollment_meanings, profile, router as auth_router
 from .db import ROOT, connect, connection, initialize, transaction
 
 Db = Annotated[sqlite3.Connection, Depends(connection)]
@@ -175,8 +175,9 @@ class JoinInput(BaseModel):
 @app.post("/classes/join")
 def join_class(payload: JoinInput, db: Db, user_id: UserId):
     actor(db,user_id,"student")
+    meanings = enrollment_meanings(db, payload.code)
     with transaction(db):
-        enroll(db, user_id, payload.code)
+        enroll(db, user_id, payload.code, meanings)
     return profile(db,user_id)
 
 
@@ -196,9 +197,18 @@ def selected_focus(db,user_id,mode,items):
     return focus
 
 
+def fill_missing_meanings(db, user_id, rows):
+    meanings = russian.reference_meanings((row["lemma"] for row in rows if not row["meaning"]), limit=6)
+    updates = [(value, user_id, word) for word, value in meanings.items() if value]
+    if updates:
+        with transaction(db):
+            db.executemany("UPDATE student_words SET meaning=? WHERE student_id=? AND lemma=? AND meaning=''", updates)
+
+
 @app.get("/me/words")
 def my_words(db: Db, user_id: UserId, filter: str | None = Query(default=None, max_length=20)):
     actor(db, user_id, "student")
+    fill_missing_meanings(db, user_id, study.words_for(db, user_id))
     counts = study.coverage(db, user_id, engine.LEVELS)
     return [word_view(row, counts) for row in study.words_for(db, user_id)
             if not filter or filter in ("all", row["source"], row["status"])]
@@ -210,11 +220,15 @@ def add_word(payload: WordInput, db: Db, user_id: UserId):
     lemma = term_value(payload.lemma)
     if not payload.confirm_spelling and (suggestion := spelling(lemma)):
         return {"suggestion": suggestion}
+    typed = payload.meaning.strip()
+    existing = db.execute("""SELECT meaning FROM student_words
+                             WHERE student_id=? AND lemma=? AND source='personal'""", (user_id, lemma)).fetchone()
+    meaning = typed or (russian.reference_meaning(lemma) if not existing or not existing["meaning"] else "")
     with transaction(db):
         db.execute("""INSERT INTO student_words(student_id,lemma,source,meaning) VALUES(?,?,'personal',?)
-                   ON CONFLICT(student_id,lemma,source) DO UPDATE SET meaning=
-                   CASE WHEN excluded.meaning<>'' THEN excluded.meaning ELSE student_words.meaning END""",
-                   (user_id, lemma, payload.meaning.strip() or russian.meaning(lemma)))
+                   ON CONFLICT(student_id,lemma,source) DO UPDATE SET meaning=excluded.meaning
+                   WHERE ?<>'' OR (student_words.meaning='' AND excluded.meaning<>'')""",
+                   (user_id, lemma, meaning, typed))
         row = db.execute("SELECT * FROM student_words WHERE student_id=? AND lemma=? AND source='personal'", (user_id, lemma)).fetchone()
     return word_view(row, study.coverage(db, user_id, engine.LEVELS))
 
@@ -503,16 +517,20 @@ def assign_words(class_id: str, payload: AssignmentInput, db: Db, user_id: UserI
     terms = list(dict.fromkeys(term_value(value) for value in payload.words.split(",") if value.strip()))
     if not terms or len(terms) > 30:
         raise HTTPException(422, "Enter between 1 and 30 comma-separated words.")
+    meanings = russian.reference_meanings(terms)
     added = assigned = 0
     with transaction(db):
         students = db.execute("SELECT student_id FROM class_members WHERE class_id=?", (class_id,)).fetchall()
         for word in terms:
             assigned += db.execute("INSERT OR IGNORE INTO class_assignments VALUES(?,?)", (class_id,word)).rowcount
-            meaning = russian.meaning(word)
+            meaning = meanings[word]
             for student in students:
                 cursor = db.execute("""INSERT OR IGNORE INTO student_words(student_id,lemma,source,meaning)
                                       VALUES(?,?,'teacher',?)""", (student["student_id"],word,meaning))
                 added += cursor.rowcount
+                if meaning and not cursor.rowcount:
+                    db.execute("""UPDATE student_words SET meaning=? WHERE student_id=? AND lemma=?
+                                  AND source='teacher' AND meaning=''""", (meaning, student["student_id"], word))
     return {"added":added,"assigned":assigned,"words":terms}
 
 
@@ -537,6 +555,7 @@ def student_detail(class_id: str, sid: str, db: Db, user_id: UserId):
                          WHERE m.class_id=? AND u.id=?""", (class_id,sid)).fetchone()
     if not student:
         raise HTTPException(404, "Student not found.")
+    fill_missing_meanings(db, sid, (row for row in study.words_for(db,sid) if row["source"] == "teacher"))
     words = []
     for row in study.words_for(db,sid):
         if row["source"] != "teacher":

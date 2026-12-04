@@ -278,6 +278,71 @@ def test_accounts_find_new_words_and_keep_mode_progress(tmp_path, monkeypatch):
         }
 
 
+def test_vocabulary_fills_missing_russian_meanings_without_overwriting(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///" + str(tmp_path / "translations.sqlite3"))
+    monkeypatch.setenv("WORDWELL_LIVE_SEARCH", "1")
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setattr(russian, "_found", {})
+    monkeypatch.setattr(russian, "_missed", {})
+    definitions = {"initial": "начальный", "coherent": "связный", "persistent": "настойчивый"}
+    monkeypatch.setattr(russian, "_wiktionary", lambda lemma: definitions.get(lemma, ""))
+    with closing(connect()) as db:
+        initialize(db)
+
+    def register(client, name, role="student", **extra):
+        email = name.lower().replace(" ", ".") + "@example.test"
+        credentials = {"name": name, "email": email, "password": "test-pass-only", "role": role}
+        result = client.post("/auth/register", json={**credentials, **extra})
+        assert result.status_code == 201, result.text
+        return result.json()
+
+    with TestClient(app) as teacher, TestClient(app) as student, TestClient(app) as new_student:
+        room = register(teacher, "Teacher", "teacher")["classroom"]
+        student_profile = register(student, "Student")
+        assignment = f"/classes/{room['id']}/words"
+        assert teacher.post(assignment, json={"words": "initial"}).json()["assigned"] == 1
+        assert student.post("/classes/join", json={"code": room["access_code"]}).is_success
+        assert student.get("/me/words?filter=teacher").json()[0]["meaning"] == "начальный"
+        register(new_student, "New Student", teacher_code=room["access_code"])
+        assert new_student.get("/me/words?filter=teacher").json()[0]["meaning"] == "начальный"
+        assert teacher.post(assignment, json={"words": "coherent"}).json()["added"] == 2
+        assert {entry["meaning"] for entry in student.get("/me/words?filter=teacher").json()} == {"начальный", "связный"}
+
+        def add_personal(lemma, meaning=""):
+            added = student.post("/me/words", json={"lemma": lemma, "meaning": meaning, "confirm_spelling": True})
+            assert added.is_success, added.text
+            return added.json()["meaning"]
+
+        assert add_personal("initial") == "начальный"
+        assert add_personal("initial", "исходный") == "исходный"
+        assert add_personal("initial") == "исходный"
+        with closing(connect()) as db:
+            db.execute("""INSERT INTO student_words(student_id,lemma,source,meaning)
+                          VALUES(?,'persistent','personal','')""", (student_profile["id"],))
+        assert {entry["lemma"]: entry["meaning"] for entry in student.get("/me/words?filter=personal").json()} == {
+            "initial": "исходный", "persistent": "настойчивый",
+        }
+        with closing(connect()) as db:
+            assert db.execute("SELECT meaning FROM student_words WHERE student_id=? AND lemma='persistent'",
+                              (student_profile["id"],)).fetchone()["meaning"] == "настойчивый"
+
+
+def test_vocabulary_retries_a_missed_lookup_after_ten_minutes(monkeypatch):
+    monkeypatch.setenv("WORDWELL_LIVE_SEARCH", "1")
+    monkeypatch.setenv("LLM_API_KEY", "test-only")
+    monkeypatch.setattr(russian, "_found", {})
+    monkeypatch.setattr(russian, "_missed", {})
+    times = iter([0, 0, 599, 600])
+    monkeypatch.setattr(russian, "time", type("Clock", (), {"monotonic": staticmethod(lambda: next(times))}))
+    replies = iter(["", "начальный"])
+    monkeypatch.setattr(russian, "_wiktionary", lambda _: next(replies))
+    monkeypatch.setattr(russian.ai, "_ask", lambda *args: russian.Translation(russian="not Russian"))
+    assert russian.reference_meaning("initial") == ""
+    assert russian.reference_meaning("initial") == ""
+    assert russian.reference_meaning("initial") == "начальный"
+    assert russian.reference_meaning("initial") == "начальный"
+
+
 def test_signed_out_session_is_rejected(client):
     details = {"name": "Sign-out test", "email": "logout@example.test", "password": "logout-example-2026"}
     assert client.post("/auth/register", json=details).status_code == 201

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from .db import connection, transaction
-from .russian import meaning
+from . import russian
 
 router = APIRouter(prefix="/auth", tags=["Accounts"])
 COOKIE = "wordwell_session"
@@ -82,7 +82,13 @@ def normalized_email(value):
     return email
 
 
-def enroll(db, user_id, code):
+def enrollment_meanings(db, code):
+    words = db.execute("""SELECT a.lemma FROM class_assignments a JOIN classes c ON c.id=a.class_id
+                          WHERE c.access_code=?""", (code.strip().upper(),)).fetchall()
+    return russian.reference_meanings(word["lemma"] for word in words)
+
+
+def enroll(db, user_id, code, meanings):
     classroom = db.execute("SELECT id FROM classes WHERE access_code=?", (code.strip().upper(),)).fetchone()
     if not classroom:
         raise HTTPException(404, "That teacher code wasn’t found.")
@@ -92,8 +98,10 @@ def enroll(db, user_id, code):
         raise HTTPException(409, "You already belong to a class.")
     db.execute("INSERT OR IGNORE INTO class_members VALUES(?,?)", (class_id, user_id))
     words = db.execute("SELECT lemma FROM class_assignments WHERE class_id=?", (class_id,)).fetchall()
-    db.executemany("""INSERT OR IGNORE INTO student_words(student_id,lemma,source,meaning)
-                   VALUES(?,?,'teacher',?)""", [(user_id, word["lemma"], meaning(word["lemma"])) for word in words])
+    db.executemany("""INSERT INTO student_words(student_id,lemma,source,meaning) VALUES(?,?,'teacher',?)
+                   ON CONFLICT(student_id,lemma,source) DO UPDATE SET meaning=excluded.meaning
+                   WHERE student_words.meaning='' AND excluded.meaning<>''""",
+                   [(user_id, word["lemma"], meanings.get(word["lemma"], russian.meaning(word["lemma"]))) for word in words])
 
 
 @router.post("/register", status_code=201)
@@ -104,6 +112,8 @@ def register(payload: Registration, db: Db, request: Request, response: Response
         raise HTTPException(422, "Enter your name.")
     user_id, salt = uuid4().hex, secrets.token_bytes(16)
     hashed = password_hash(payload.password,salt)
+    code = payload.teacher_code.strip()
+    meanings = enrollment_meanings(db, code) if code and payload.role == "student" else {}
     with transaction(db):
         if db.execute("SELECT 1 FROM accounts WHERE email=?", (email,)).fetchone():
             raise HTTPException(409, "An account already exists for this email. Sign in instead.")
@@ -113,8 +123,8 @@ def register(payload: Registration, db: Db, request: Request, response: Response
             code = secrets.token_hex(6).upper()
             db.execute("INSERT INTO classes(id,name,teacher_id,access_code) VALUES(?,?,?,?)",
                        (uuid4().hex,name + "’s class",user_id,code))
-        elif payload.teacher_code.strip():
-            enroll(db, user_id, payload.teacher_code)
+        elif code:
+            enroll(db, user_id, code, meanings)
     return issue_session(db,user_id,request,response)
 
 

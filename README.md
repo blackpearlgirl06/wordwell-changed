@@ -29,7 +29,7 @@ The reading snapshot contains 200 Simple English Wikipedia, 60 Frontiers for You
 
 To rebuild the corpus, install `requirements.txt` and the spaCy English model with `python -m spacy download en_core_web_sm`. Set `INGEST_CONTACT` to the team contact before running the collector scripts. The collectors keep raw responses in `data/raw/`, which is excluded from source and from the backup. Run `python -m ingest.analyze` and `python -m ingest.coverage` after collecting.
 
-The reader uses contextual Russian rules and its local glossary. With live search enabled, it can look up unfamiliar glossary terms in Wiktionary. An OpenAI-compatible provider can supply contextual translations when configured in `.env`. Unknown translations are shown as unavailable.
+The reader uses contextual Russian rules and its local glossary. Set `WORDWELL_LIVE_SEARCH=1` in `.env` to look up unfamiliar words in Wiktionary when reading, adding personal words, or receiving homework words. Opening the vocabulary list can also fill in missing meanings on older entries. An OpenAI-compatible provider configured in `.env` can supply contextual and vocabulary translations.
 
 ## Verification and deployment scope
 

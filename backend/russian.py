@@ -1,6 +1,10 @@
 import os
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
+from itertools import islice
+from threading import Lock
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -51,12 +55,13 @@ def meaning(lemma):
     return MEANINGS.get(lemma, "")
 
 
-@lru_cache(maxsize=1024)
-def reference_meaning(lemma):
-    if known := meaning(lemma):
-        return known
-    if os.environ.get("WORDWELL_LIVE_SEARCH") != "1":
-        return ""
+MISS_RETRY_SECONDS = 600
+_found = {}
+_missed = {}
+_lookup_locks = tuple(Lock() for _ in range(32))
+
+
+def _wiktionary(lemma):
     query = urlencode({"title": lemma, "action": "raw"})
     source = Request("https://en.wiktionary.org/w/index.php?" + query,
                      headers={"User-Agent": "Wordwell/1.0 (https://github.com/blackpearlgirl06/wordwell-app)"})
@@ -74,6 +79,48 @@ def reference_meaning(lemma):
             if 1 <= len(translated.split()) <= 3:
                 return translated
     return ""
+
+
+def reference_meaning(lemma):
+    if known := meaning(lemma):
+        return known
+    with _lookup_locks[hash(lemma) % len(_lookup_locks)]:
+        if found := _found.get(lemma):
+            return found
+        now = time.monotonic()
+        if now - _missed.get(lemma, float("-inf")) < MISS_RETRY_SECONDS:
+            return ""
+        live_search = os.environ.get("WORDWELL_LIVE_SEARCH") == "1"
+        if not live_search and not os.environ.get("LLM_API_KEY", "").strip():
+            return ""
+        translated = _wiktionary(lemma) if live_search else ""
+        if not translated:
+            result = ai._ask(
+                "Translate the English vocabulary word to Russian using its most common meaning. "
+                "Use one word when natural, at most three words. Return JSON with russian.",
+                {"lemma": lemma}, Translation,
+            )
+            if result and RUSSIAN.search(result.russian) and len(result.russian.split()) <= 3:
+                translated = " ".join(result.russian.split())
+        if translated:
+            _found[lemma] = translated
+            _missed.pop(lemma, None)
+        else:
+            _missed[lemma] = time.monotonic()
+        return translated
+
+
+def reference_meanings(lemmas, *, limit=None):
+    unique = list(dict.fromkeys(lemmas))
+    if limit is not None:
+        now = time.monotonic()
+        retryable = (lemma for lemma in sorted(unique, key=lambda word: _missed.get(word, float("-inf")))
+                     if now - _missed.get(lemma, float("-inf")) >= MISS_RETRY_SECONDS)
+        unique = list(islice(retryable, limit))
+    if not unique:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(8, len(unique))) as pool:
+        return dict(zip(unique, pool.map(reference_meaning, unique)))
 
 
 @lru_cache(maxsize=1024)
